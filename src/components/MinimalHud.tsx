@@ -3,6 +3,7 @@
 import { ChevronDown, Menu, Sun, X } from "lucide-react";
 import { useRef } from "react";
 import type { Language } from "@/data/jars";
+import { LanguageSwitch } from "./ShowcaseLanguage";
 
 type MinimalHudProps = {
   language: Language;
@@ -27,10 +28,7 @@ export default function MinimalHud({ language, onLanguage, onHome, onStep, float
   return (
     <>
       <header className="hud hud-top">
-        <div className="language-switch" role="group" aria-label={italian ? "Lingua" : "Language"}>
-          <button type="button" lang="it" aria-label="Italiano" aria-pressed={italian} onClick={() => onLanguage("it")}>IT</button>
-          <button type="button" lang="en" aria-label="English" aria-pressed={!italian} onClick={() => onLanguage("en")}>EN</button>
-        </div>
+        <LanguageSwitch language={language} onLanguage={onLanguage} />
         <h1 className="wordmark">
           <span className="wordmark-emblem" aria-hidden="true"><Sun strokeWidth={1.35} /></span>
           <span>sunjar_showcase</span>

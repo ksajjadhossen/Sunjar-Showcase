@@ -1,10 +1,14 @@
 ﻿"use client";
 
 import Image from "next/image";
-import { cancelFrame, frame, motion, motionValue, useSpring, useTransform, type MotionValue } from "framer-motion";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import Link from "next/link";
+import { animate, cancelFrame, frame, motion, motionValue, useMotionValueEvent, useSpring, useTransform, type MotionValue } from "framer-motion";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { tabletopPhoto, type Jar, type Language } from "@/data/jars";
+import { useReducedMotionPreference } from "@/hooks/useReducedMotionPreference";
+import JarArtwork from "./JarArtwork";
 import MinimalHud from "./MinimalHud";
+import { useShowcaseLanguage } from "./ShowcaseLanguage";
 
 type Pose = {
   distance: number;
@@ -32,19 +36,8 @@ const travelPerJar = 225;
 const travelPerLabel = 290;
 const driftMsPerJar = 48_000;
 const interactionHoldMs = 2_400;
-const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
 const modulus = (value: number, length: number) => ((value % length) + length) % length;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-function subscribeToReducedMotion(onChange: () => void) {
-  const preference = window.matchMedia(reducedMotionQuery);
-  preference.addEventListener("change", onChange);
-  return () => preference.removeEventListener("change", onChange);
-}
-
-function prefersReducedMotion() {
-  return window.matchMedia(reducedMotionQuery).matches;
-}
 
 function samplePose(distance: number): Pose {
   const right = path.findIndex((point) => point.distance >= distance);
@@ -85,12 +78,22 @@ type JarLayerProps = {
   count: number;
   progress: MotionValue<number>;
   labelOffset: MotionValue<number>;
+  hovered: boolean;
+  focused: boolean;
+  dragging: boolean;
+  keyboardTurning: boolean;
+  floating: boolean;
   reduced: boolean;
   language: Language;
-  onPick: (keyboard: boolean) => void;
+  onHover: (index: number, entered: boolean) => void;
+  onFocus: (index: number, entered: boolean) => void;
+  onPick: (event: MouseEvent<HTMLAnchorElement>) => void;
 };
 
-function JarLayer({ jar, index, count, progress, labelOffset, reduced, language, onPick }: JarLayerProps) {
+function JarLayer({
+  jar, index, count, progress, labelOffset, hovered, focused, dragging, keyboardTurning, floating,
+  reduced, language, onHover, onFocus, onPick,
+}: JarLayerProps) {
   const pose = useTransform(progress, (position) => {
     if (count === 1) return samplePose(0);
 
@@ -110,60 +113,68 @@ function JarLayer({ jar, index, count, progress, labelOffset, reduced, language,
   const opacity = useTransform(pose, (point) => point.opacity);
   const visibility = useTransform(pose, (point) => point.opacity > 0.001 ? "visible" : "hidden");
   const zIndex = useTransform(pose, (point) => 20 - Math.floor(Math.abs(point.distance) * 2));
+  const inspecting = hovered || focused;
 
-  const labelRepeatWidth = jar.id === "orange" ? 2.65 : 2.24;
-  const centeredLabel = (1 - 1 / labelRepeatWidth) / 2;
-  const labelSpring = useSpring(labelOffset, { stiffness: 135, damping: 23, mass: 0.85 });
-  const printTransform = useTransform(() => {
-    const hand = reduced ? labelOffset.get() : labelSpring.get();
-    const turn = reduced ? 0 : -Math.sin(pose.get().distance * Math.PI) * 0.055;
-    // The strip contains two identical prints, so shifting it by half its width tiles seamlessly.
-    const shift = modulus(centeredLabel + hand + turn, 1) * -50;
-    return `translate3d(${shift}%, 0, 0)`;
+  useMotionValueEvent(visibility, "change", (value) => {
+    if (value === "hidden") labelOffset.jump(0);
   });
 
-  const bandStyle = {
-    "--paper": jar.paper,
-    "--ink-on-paper": jar.ink,
-  } as CSSProperties;
+  useEffect(() => {
+    if (dragging || keyboardTurning) return;
+
+    const current = labelOffset.get();
+    if (hovered && floating && !reduced) {
+      const rotation = animate(labelOffset, current + 1, { duration: 18, ease: "linear", repeat: Infinity });
+      return () => rotation.stop();
+    }
+
+    // Whole turns are the same front view. Return along the shorter arc.
+    const front = Math.round(current);
+    if (current === front) return;
+    if (reduced) {
+      labelOffset.jump(front);
+      return;
+    }
+
+    const settle = animate(labelOffset, front, {
+      duration: 0.7 + Math.abs(front - current) * 1.6,
+      ease: [0.22, 1, 0.36, 1],
+    });
+    return () => settle.stop();
+  }, [dragging, floating, hovered, keyboardTurning, labelOffset, reduced]);
 
   return (
-    <motion.div className="jar-layer" data-jar={jar.id} style={{ transform, opacity, visibility, zIndex }}>
+    <motion.div
+      className="jar-layer"
+      data-jar={jar.slug}
+      data-inspecting={inspecting}
+      style={{ transform, opacity, visibility, zIndex: inspecting ? 30 : zIndex }}
+    >
       <div className="jar-suspension" style={{ "--float-phase": `${index * -3.4}s` } as CSSProperties}>
-        <Image
-          className="jar-photo object-contain"
-          src={jar.photo}
-          fill
-          unoptimized
-          alt=""
-          draggable={false}
-          loading={index < 3 || index >= count - 2 ? "eager" : "lazy"}
-          fetchPriority={index === 0 ? "high" : "auto"}
+        <JarArtwork
+          jar={jar}
+          turns={labelOffset}
+          eager={index < 3 || index >= count - 2}
+          prominent={index === 0}
         />
-        <div className="label-band" style={bandStyle} aria-hidden="true">
-          <motion.div
-            className="label-strip"
-            style={{
-              width: `${labelRepeatWidth * 200}%`,
-              transform: printTransform,
-              backgroundImage: jar.print ? `url("${jar.print}")` : undefined,
-            }}
-          >
-            {!jar.print && [0, 1].map((copy) => (
-              <div className="plain-label" key={copy}>
-                <span>AGRUMEA FARM</span>
-                <strong>{jar.printTitle}</strong>
-              </div>
-            ))}
-          </motion.div>
-        </div>
-        <button
-          type="button"
+        <Link
+          href={`/jar/${jar.slug}`}
           className="jar-handle"
           data-jar-index={index}
           aria-label={jar.name[language]}
           aria-describedby="jar-controls-hint"
-          onClick={(event) => onPick(event.detail === 0)}
+          draggable={false}
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse" && event.buttons === 0) onHover(index, true);
+          }}
+          onPointerLeave={(event) => {
+            if (event.pointerType === "mouse") onHover(index, false);
+          }}
+          onFocus={(event) => {
+            if (event.currentTarget.matches(":focus-visible")) onFocus(index, true);
+          }}
+          onBlur={() => onFocus(index, false)}
+          onClick={onPick}
         />
       </div>
     </motion.div>
@@ -175,30 +186,53 @@ type Gesture = {
   jar: number;
   x: number;
   y: number;
-  time: number;
-  velocity: number;
   axis: "x" | "y" | null;
 };
 
 type FloatingJarCanvasProps = {
   jars: readonly Jar[];
-  onJarClick?: (jar: Jar) => void;
 };
 
-export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanvasProps) {
-  const [language, setLanguage] = useState<Language>("en");
+export default function FloatingJarCanvas({ jars }: FloatingJarCanvasProps) {
+  const [language, setLanguage] = useShowcaseLanguage();
   const [floating, setFloating] = useState(true);
+  const [hoveredJar, setHoveredJar] = useState<number | null>(null);
+  const [focusedJar, setFocusedJar] = useState<number | null>(null);
+  const [draggingJar, setDraggingJar] = useState<number | null>(null);
+  const [keyboardJar, setKeyboardJar] = useState<number | null>(null);
   const [labels] = useState(() => jars.map(() => motionValue(0)));
   const [drift] = useState(() => motionValue(0));
   const stage = useRef<HTMLElement>(null);
   const clickBlocked = useRef(false);
   const target = useRef(0);
   const resumeAfter = useRef(0);
-  const reduced = useSyncExternalStore(subscribeToReducedMotion, prefersReducedMotion, () => false);
+  const reduced = useReducedMotionPreference();
   const manualProgress = useSpring(0, { stiffness: 64, damping: 16, mass: 1 });
+  const driftSpeed = useSpring(1, { stiffness: 145, damping: 25 });
   const progress = useTransform(() => manualProgress.get() + drift.get());
   const count = jars.length;
   const italian = language === "it";
+  const inspecting = hoveredJar !== null || focusedJar !== null;
+
+  useEffect(() => {
+    driftSpeed.set(inspecting ? 0 : 1);
+  }, [driftSpeed, inspecting]);
+
+  const holdPosition = useCallback(() => {
+    target.current = manualProgress.get();
+    manualProgress.jump(target.current);
+  }, [manualProgress]);
+
+  function hover(index: number, entered: boolean) {
+    if (entered) holdPosition();
+    setHoveredJar((current) => entered ? index : current === index ? null : current);
+  }
+
+  const focus = useCallback((index: number, entered: boolean) => {
+    if (entered) holdPosition();
+    else setKeyboardJar((current) => current === index ? null : current);
+    setFocusedJar((current) => entered ? index : current === index ? null : current);
+  }, [holdPosition]);
 
   const moveTo = useCallback((position: number) => {
     if (count < 2) return;
@@ -226,10 +260,10 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
     const overlayIsOpen = () => document.querySelector(".hud-dialog[open]") !== null;
 
     const advanceDrift = ({ delta, timestamp }: { delta: number; timestamp: number }) => {
-      if (gesture || timestamp < resumeAfter.current || document.hidden
-        || document.activeElement?.matches(".jar-handle:focus-visible") || overlayIsOpen()) return;
+      const speed = driftSpeed.get();
+      if (speed < 0.002 || gesture || timestamp < resumeAfter.current || document.hidden || overlayIsOpen()) return;
 
-      drift.set(modulus(drift.get() + delta / driftMsPerJar, count));
+      drift.set(modulus(drift.get() + speed * delta / driftMsPerJar, count));
     };
 
     function onWheel(event: WheelEvent) {
@@ -242,10 +276,10 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
 
     function onPointerDown(event: PointerEvent) {
       if (gesture || !event.isPrimary || event.button !== 0) return;
-      const handle = event.target instanceof Element ? event.target.closest<HTMLButtonElement>(".jar-handle") : null;
+      const handle = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>(".jar-handle") : null;
       const jar = handle ? Number(handle.dataset.jarIndex) : modulus(Math.round(progress.get()), count);
       clickBlocked.current = false;
-      gesture = { pointerId: event.pointerId, jar, x: event.clientX, y: event.clientY, time: event.timeStamp, velocity: 0, axis: null };
+      gesture = { pointerId: event.pointerId, jar, x: event.clientX, y: event.clientY, axis: null };
     }
 
     function onPointerMove(event: PointerEvent) {
@@ -257,18 +291,19 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
         if (Math.hypot(dx, dy) < 5) return;
         gesture.axis = Math.abs(dx) >= Math.abs(dy) ? "x" : "y";
         clickBlocked.current = true;
+        if (gesture.axis === "x") {
+          labels[gesture.jar].stop();
+          setDraggingJar(gesture.jar);
+        }
       }
 
       if (event.cancelable) event.preventDefault();
-      const elapsed = clamp(event.timeStamp - gesture.time, 8, 80);
       gesture.x = event.clientX;
       gesture.y = event.clientY;
-      gesture.time = event.timeStamp;
 
       if (gesture.axis === "x") {
         const label = labels[gesture.jar];
         label.set(label.get() - dx / travelPerLabel);
-        gesture.velocity = gesture.velocity * 0.55 + (dx / elapsed) * 0.45;
       } else {
         moveTo(target.current + drift.get() - dy / travelPerJar);
       }
@@ -276,23 +311,25 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
 
     function onPointerEnd(event: PointerEvent) {
       if (!gesture || gesture.pointerId !== event.pointerId) return;
-      if (event.type === "pointerup" && gesture.axis === "x" && !reduced && event.timeStamp - gesture.time < 90) {
-        const label = labels[gesture.jar];
-        const momentum = clamp(gesture.velocity * 75, -110, 110);
-        label.set(label.get() - momentum / travelPerLabel);
-      }
+      if (gesture.axis === "x") setDraggingJar(null);
       gesture = null;
     }
 
     function onBlur() {
       gesture = null;
+      setDraggingJar(null);
+      setHoveredJar(null);
     }
 
     function onKeyDown(event: KeyboardEvent) {
       if (overlayIsOpen() || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const handle = event.target instanceof Element ? event.target.closest<HTMLButtonElement>(".jar-handle") : null;
+      const handle = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>(".jar-handle") : null;
       if (handle && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-        const label = labels[Number(handle.dataset.jarIndex)];
+        const index = Number(handle.dataset.jarIndex);
+        const label = labels[index];
+        focus(index, true);
+        setKeyboardJar(index);
+        label.stop();
         label.set(label.get() + (event.key === "ArrowLeft" ? 0.12 : -0.12));
         event.preventDefault();
       } else if (event.key === "ArrowDown" || event.key === "PageDown" || event.key === "ArrowUp" || event.key === "PageUp") {
@@ -321,13 +358,13 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [count, drift, floating, labels, moveTo, progress, reduced, step]);
+  }, [count, drift, driftSpeed, floating, focus, labels, moveTo, progress, reduced, step]);
 
   return (
-    <div className="sunjar-showcase" data-floating={floating}>
+    <div className="sunjar-showcase" data-floating={floating} data-inspecting={inspecting}>
       <main id="jar-stage" className="stage-surface" ref={stage} aria-label={italian ? "Vetrina di vasetti" : "Jar showcase"}>
         <div className="stage-backdrop" aria-hidden="true">
-          <Image className="tabletop-photo" src={tabletopPhoto} fill sizes="100vw" alt="" loading="eager" />
+          <Image className="tabletop-photo" src={tabletopPhoto} fill unoptimized alt="" loading="eager" />
         </div>
         <p id="jar-controls-hint" className="sr-only">
           {italian ? "Trascina in orizzontale o usa le frecce sinistra e destra per girare l’etichetta. Scorri per cambiare vasetto." : "Drag horizontally or use the left and right arrows to turn the label. Scroll to change jars."}
@@ -335,16 +372,23 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
         <div className="jar-field">
           {jars.map((jar, index) => (
             <JarLayer
-              key={jar.id}
+              key={jar.slug}
               jar={jar}
               index={index}
               count={count}
               progress={progress}
               labelOffset={labels[index]}
+              hovered={hoveredJar === index}
+              focused={focusedJar === index}
+              dragging={draggingJar === index}
+              keyboardTurning={keyboardJar === index}
+              floating={floating}
               reduced={reduced}
               language={language}
-              onPick={(keyboard) => {
-                if (keyboard || !clickBlocked.current) onJarClick?.(jar);
+              onHover={hover}
+              onFocus={focus}
+              onPick={(event) => {
+                if (event.detail !== 0 && clickBlocked.current) event.preventDefault();
                 clickBlocked.current = false;
               }}
             />
@@ -354,10 +398,7 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
       </main>
       <MinimalHud
         language={language}
-        onLanguage={(next) => {
-          document.documentElement.lang = next;
-          setLanguage(next);
-        }}
+        onLanguage={setLanguage}
         onHome={returnHome}
         onStep={step}
         floating={floating}

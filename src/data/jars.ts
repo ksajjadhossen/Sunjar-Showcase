@@ -11,6 +11,7 @@ export type Jar = {
   categoryLabel: Localized;
   originLabel: Localized;
   image: AssetPath;
+  showcaseTilt: number;
   label: {
     src: AssetPath;
     title: string;
@@ -77,6 +78,7 @@ export const detailCopy = {
 export const jars: readonly Jar[] = [
   {
     slug: "orange-marmalade",
+    showcaseTilt: -6,
     name: { en: "Orange marmalade", it: "Marmellata di arance" },
     displayTitleLines: { en: ["Orange", "marmalade"], it: ["Marmellata", "di arance"] },
     categoryLabel: categories.preserves,
@@ -111,6 +113,7 @@ export const jars: readonly Jar[] = [
   },
   {
     slug: "sweet-and-sour-onions",
+    showcaseTilt: 3,
     name: { en: "Sweet and sour onions", it: "Cipolla in agrodolce" },
     displayTitleLines: { en: ["Sweet & sour", "onions"], it: ["Cipolla", "in agrodolce"] },
     categoryLabel: categories.savory,
@@ -149,6 +152,7 @@ export const jars: readonly Jar[] = [
   },
   {
     slug: "almond-spread",
+    showcaseTilt: -4,
     name: { en: "Almond spread", it: "Crema di mandorla" },
     displayTitleLines: { en: ["Almond", "spread"], it: ["Crema", "di mandorla"] },
     categoryLabel: categories.spreads,
@@ -189,6 +193,7 @@ export const jars: readonly Jar[] = [
   },
   {
     slug: "pistachio-pesto",
+    showcaseTilt: 4,
     name: { en: "Pistachio pesto", it: "Pesto di pistacchio" },
     displayTitleLines: { en: ["Pistachio", "pesto"], it: ["Pesto", "di pistacchio"] },
     categoryLabel: categories.savory,
@@ -226,6 +231,7 @@ export const jars: readonly Jar[] = [
   },
   {
     slug: "iblean-red-pesto",
+    showcaseTilt: -5,
     name: { en: "Iblean red pesto", it: "Pesto rosso ibleo" },
     displayTitleLines: { en: ["Iblean", "red pesto"], it: ["Pesto rosso", "ibleo"] },
     categoryLabel: categories.savory,
@@ -263,6 +269,7 @@ export const jars: readonly Jar[] = [
   },
   {
     slug: "strawberry-and-goji-jam",
+    showcaseTilt: 5,
     name: { en: "Strawberry and goji jam", it: "Confettura di fragole e goji" },
     displayTitleLines: { en: ["Strawberry", "& goji jam"], it: ["Fragole", "e bacche di goji"] },
     categoryLabel: categories.preserves,
@@ -297,6 +304,7 @@ export const jars: readonly Jar[] = [
   },
   {
     slug: "sicilian-caponata",
+    showcaseTilt: -4,
     name: { en: "Sicilian caponata", it: "Caponata siciliana" },
     displayTitleLines: { en: ["Sicilian", "caponata"], it: ["Caponata", "siciliana"] },
     categoryLabel: categories.savory,
@@ -334,6 +342,7 @@ export const jars: readonly Jar[] = [
   },
   {
     slug: "pear-and-cinnamon-jam",
+    showcaseTilt: 4,
     name: { en: "Pear and cinnamon jam", it: "Confettura di pere e cannella" },
     displayTitleLines: { en: ["Pear &", "cinnamon jam"], it: ["Pere", "e cannella"] },
     categoryLabel: categories.preserves,
@@ -368,6 +377,7 @@ export const jars: readonly Jar[] = [
   },
   {
     slug: "black-mulberry-jam",
+    showcaseTilt: -2,
     name: { en: "Black mulberry jam", it: "Confettura di gelsi neri" },
     displayTitleLines: { en: ["Black", "mulberry jam"], it: ["Confettura", "di gelsi neri"] },
     categoryLabel: categories.preserves,

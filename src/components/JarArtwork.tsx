@@ -7,17 +7,19 @@ import type { Jar } from "@/data/jars";
 type JarArtworkProps = {
   jar: Jar;
   turns?: MotionValue<number>;
+  singleTurn?: boolean;
   eager?: boolean;
   prominent?: boolean;
 };
 
-export default function JarArtwork({ jar, turns, eager, prominent }: JarArtworkProps) {
+export default function JarArtwork({ jar, turns, singleTurn, eager, prominent }: JarArtworkProps) {
   const { label } = jar;
   const frontEdge = label.frontCenter - 0.5 / label.repeatWidth;
   const printTransform = useTransform(() => {
-    const offset = frontEdge + (turns?.get() ?? 0);
-    // Each half of the strip contains the same print, so a complete turn has no visible seam.
-    const shift = (offset - Math.floor(offset)) * -50;
+    const turn = turns?.get() ?? 0;
+    // Keep a full forward turn continuous across both prints. Longer drags wrap by one print width.
+    const position = singleTurn || (turn >= 0 && turn <= 1) ? turn : turn - Math.floor(turn);
+    const shift = (frontEdge + position) * -50;
     return `translate3d(${shift}%, 0, 0)`;
   });
 

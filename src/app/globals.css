@@ -96,7 +96,7 @@ button { cursor: pointer; }
   will-change: transform, opacity;
 }
 
-.jar-artwork, .jar-suspension, .jar-handle { position: absolute; inset: 0; }
+.jar-artwork, .jar-suspension, .jar-visual, .jar-handle { position: absolute; inset: 0; }
 
 .jar-suspension { pointer-events: none; }
 
@@ -107,9 +107,7 @@ button { cursor: pointer; }
   background: radial-gradient(ellipse closest-side, rgb(37 17 19 / .46) 26%, transparent);
 }
 
-.jar-layer[data-inspecting="true"] .jar-artwork {
-  transform: translateY(-4px) scale(1.035);
-}
+.jar-visual { will-change: transform; }
 
 .label-band {
   position: absolute;
@@ -168,6 +166,7 @@ button { cursor: pointer; }
 }
 
 .jar-handle:focus-visible { outline-color: var(--cream); box-shadow: 0 0 0 6px var(--wine); }
+.jar-layer[data-dragging="true"] .jar-handle { cursor: grabbing; }
 
 .hud {
   position: absolute;
@@ -273,12 +272,10 @@ button { cursor: pointer; }
 .privacy-dialog p { margin-top: 14px; color: var(--ink); font-size: .96rem; line-height: 1.5; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .jar-layer .jar-artwork { transition: transform .48s cubic-bezier(.22, 1, .36, 1); }
   .jar-suspension { animation: float-in-place 24s var(--float-phase) ease-in-out infinite; }
   .sunjar-showcase[data-floating="false"] .jar-suspension,
-  .sunjar-showcase[data-inspecting="true"] .jar-suspension,
-  .sunjar-showcase:has(.hud-dialog[open]) .jar-suspension,
-  .jar-field:has(.jar-handle:focus-visible) .jar-suspension {
+  .jar-layer[data-inspecting="true"] .jar-suspension,
+  .sunjar-showcase:has(.hud-dialog[open]) .jar-suspension {
     animation-play-state: paused;
   }
   .menu-drawer[open] { animation: open-menu .29s cubic-bezier(.22, 1, .36, 1) both; }
@@ -286,15 +283,12 @@ button { cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
   .float-toggle { display: none; }
-  .jar-layer[data-inspecting="true"] .jar-artwork {
-    opacity: 1 !important;
-    transform: none !important;
-  }
+  .jar-visual { transform: none !important; }
 }
 
 @keyframes float-in-place {
-  0%, 100% { transform: translate3d(-3px, -7px, 0) rotate(-.45deg); }
-  50% { transform: translate3d(3px, 7px, 0) rotate(.45deg); }
+  0%, 100% { transform: translate3d(0, -4px, 0) rotate(-.35deg); }
+  50% { transform: translate3d(0, 4px, 0) rotate(.35deg); }
 }
 @keyframes open-menu { from { transform: translateX(100%); } }
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import JarDetail from "@/components/JarDetail";
 import { jars } from "@/data/jars";
 
@@ -24,7 +25,21 @@ export async function generateMetadata({ params }: JarPageProps): Promise<Metada
   };
 }
 
-export default async function JarPage({ params }: JarPageProps) {
+async function JarPageContent({ params }: Pick<JarPageProps, "params">) {
   const jar = await getJar(params);
   return <JarDetail key={jar.slug} jar={jar} />;
+}
+
+export default function JarPage({ params }: JarPageProps) {
+  return (
+    <Suspense
+      fallback={
+        <main className="jar-detail grid place-items-center">
+          <p lang="en" className="text-wine">Loading product details…</p>
+        </main>
+      }
+    >
+      <JarPageContent params={params} />
+    </Suspense>
+  );
 }

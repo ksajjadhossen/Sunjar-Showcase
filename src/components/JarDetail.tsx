@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { easeInOut, motion, stagger, useAnimate, useScroll, useTransform } from "framer-motion";
+import { cubicBezier, easeInOut, motion, stagger, transform, useAnimate, useScroll, useSpring, useTransform } from "framer-motion";
 import { ArrowDown, ArrowLeft } from "lucide-react";
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { detailCopy, type Jar, type Language } from "@/data/jars";
@@ -10,8 +10,11 @@ import JarArtwork from "./JarArtwork";
 import { LanguageSwitch, useShowcaseLanguage } from "./ShowcaseLanguage";
 
 const easeOut = [0.22, 1, 0.36, 1] as const;
-const travel = [0, 0.43, 0.8, 1];
-const turnEasing = { ease: easeInOut };
+const centeredAt = 0.8;
+const scrollSpring = { stiffness: 120, damping: 22, mass: 0.9, restDelta: 0.0004, restSpeed: 0.004 };
+const liftAt = transform([0, centeredAt], [0, 1], { ease: cubicBezier(0.3, 0.15, 0.65, 1) });
+const swayAt = transform([0, 0.43, centeredAt], [-4, 1.1, 0], { ease: easeInOut });
+const tiltAt = transform([0, 0.43, centeredAt], [-4, 14, 7], { ease: easeInOut });
 
 function formatWeight(grams: number, language: Language) {
   if (grams < 1000) return `${grams} g`;
@@ -28,13 +31,14 @@ export default function JarDetail({ jar }: { jar: Jar }) {
   const titleLines = jar.displayTitleLines[language];
   const titleSize = Math.min(11.5, 134 / Math.max(...titleLines.map((line) => line.length)));
   const { scrollYProgress } = useScroll({ target: scene, offset: ["start start", "end end"] });
+  const progress = useSpring(scrollYProgress, scrollSpring);
 
-  const x = useTransform(scrollYProgress, travel, ["-4vw", "1.1vw", "0vw", "0vw"], turnEasing);
-  const y = useTransform(scrollYProgress, travel, ["28svh", "12svh", "0svh", "0svh"]);
-  const rotate = useTransform(scrollYProgress, travel, [-4, 14, 7, 7], turnEasing);
-  const scale = useTransform(scrollYProgress, travel, [1.13, 1.04, 1, 1]);
-  const turns = useTransform(scrollYProgress, travel, [0, 0.22, 0, 0], turnEasing);
-  const titleOpacity = useTransform(scrollYProgress, [0, 0.45, 1], [1, 1, 0.65]);
+  const pose = useTransform(progress, (position) => {
+    const remainingLift = 1 - liftAt(position);
+    return `translate3d(${swayAt(position)}vw, ${28 * remainingLift}svh, 0) rotate(${tiltAt(position)}deg) scale(${1 + 0.13 * remainingLift})`;
+  });
+  const turns = useTransform(progress, liftAt);
+  const titleOpacity = useTransform(progress, [0.45, 1], [1, 0.65]);
 
   useLayoutEffect(() => {
     if (reduced) return;
@@ -74,7 +78,7 @@ export default function JarDetail({ jar }: { jar: Jar }) {
 
             <motion.div
               className="jar-detail-heading"
-              style={{ opacity: titleOpacity }}
+              style={reduced ? undefined : { opacity: titleOpacity }}
             >
               <h1 id="product-title" data-stage-entry>
                 <span className="sr-only">{jar.name[language]}</span>
@@ -84,9 +88,9 @@ export default function JarDetail({ jar }: { jar: Jar }) {
             </motion.div>
 
             <div className="jar-detail-jar-anchor">
-              <motion.figure className="jar-detail-pose" style={reduced ? undefined : { x, y, rotate, scale }}>
+              <motion.figure className="jar-detail-pose" style={reduced ? undefined : { transform: pose }}>
                 <div className="jar-detail-product" role="img" aria-label={jar.name[language]} data-jar-entry>
-                  <JarArtwork jar={jar} turns={reduced ? undefined : turns} eager prominent />
+                  <JarArtwork jar={jar} turns={reduced ? undefined : turns} singleTurn eager prominent />
                 </div>
               </motion.figure>
             </div>

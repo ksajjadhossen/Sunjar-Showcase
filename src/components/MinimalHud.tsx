@@ -33,7 +33,7 @@ export default function MinimalHud({ language, onLanguage, onHome, onStep, float
         </div>
         <h1 className="wordmark">
           <span className="wordmark-emblem" aria-hidden="true"><Sun strokeWidth={1.35} /></span>
-          <span>SUNJAR SHOWCASE</span>
+          <span>sunjar_showcase</span>
         </h1>
         <button type="button" className="menu-trigger" aria-controls="showcase-menu" aria-haspopup="dialog" onClick={() => menu.current?.showModal()}>
           <span>Menu</span>
@@ -68,7 +68,7 @@ export default function MinimalHud({ language, onLanguage, onHome, onStep, float
               <li><button type="button" onClick={() => navigate(() => onStep(1))}>{italian ? "Vasetto successivo" : "Next jar"}</button></li>
               <li className="float-toggle">
                 <button type="button" onClick={() => navigate(onToggleFloat)}>
-                  {floating ? (italian ? "Metti in pausa" : "Pause floating") : (italian ? "Riprendi" : "Resume floating")}
+                  {floating ? (italian ? "Metti in pausa" : "Pause motion") : (italian ? "Riprendi" : "Resume motion")}
                 </button>
               </li>
             </ul>

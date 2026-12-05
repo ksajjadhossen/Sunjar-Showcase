@@ -1,6 +1,7 @@
 export type Language = "en" | "it";
 export const jarImageDirectory = "agrumea_images";
 export type AssetPath = `/${typeof jarImageDirectory}/${string}`;
+export const tabletopPhoto: AssetPath = "/agrumea_images/jars_table_spread_topview.webp.webp";
 
 type JarIdentity = {
   id: string;
@@ -31,6 +32,15 @@ export function resolveJars(filenames: readonly string[]): Jar[] {
 }
 
 export const jarDefinitions: readonly JarDefinition[] = [
+  {
+    id: "orange",
+    name: { en: "Orange marmalade", it: "Marmellata di arance" },
+    printTitle: "ARANCE",
+    paper: "#f48e2b",
+    ink: "#702d1d",
+    photos: ["/agrumea_images/01_arancia_400x643.png"],
+    prints: ["/agrumea_images/arance_marmellata_label_240g.webp.webp"],
+  },
   {
     id: "onion",
     name: { en: "Sweet and sour onions", it: "Cipolla in agrodolce" },
@@ -66,14 +76,6 @@ export const jarDefinitions: readonly JarDefinition[] = [
     ink: "#871e1c",
     photos: ["/agrumea_images/19_pesto_rosso_400x643.png", "/agrumea_images/24_pesto_rosso_995x1600.webp"],
     prints: ["/agrumea_images/18_pesto_rosso_1600x607.webp", "/agrumea_images/25_pesto_rosso_1600x607.jpg"],
-  },
-  {
-    id: "orange",
-    name: { en: "Orange marmalade", it: "Marmellata di arance" },
-    printTitle: "ARANCE",
-    paper: "#f4c175",
-    ink: "#702d1d",
-    photos: ["/agrumea_images/01_arancia_400x643.png"],
   },
   {
     id: "strawberry",

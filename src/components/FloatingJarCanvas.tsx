@@ -1,9 +1,9 @@
 ﻿"use client";
 
 import Image from "next/image";
-import { motion, motionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from "framer-motion";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import type { Jar, Language } from "@/data/jars";
+import { cancelFrame, frame, motion, motionValue, useSpring, useTransform, type MotionValue } from "framer-motion";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { tabletopPhoto, type Jar, type Language } from "@/data/jars";
 import MinimalHud from "./MinimalHud";
 
 type Pose = {
@@ -18,20 +18,33 @@ type Pose = {
 };
 
 const path: readonly Pose[] = [
-  { distance: -2.35, x: -21, y: 63, phoneX: -33, phoneY: 51, size: 0.72, tilt: 37, opacity: 0 },
-  { distance: -1.8, x: -12, y: 55, phoneX: -20, phoneY: 43, size: 0.74, tilt: 32, opacity: 0.84 },
-  { distance: -1, x: 19, y: 41, phoneX: 13, phoneY: 37, size: 0.8, tilt: 25, opacity: 1 },
-  { distance: 0, x: 49, y: 56, phoneX: 50, phoneY: 53, size: 1, tilt: 0, opacity: 1 },
-  { distance: 1, x: 80, y: 62, phoneX: 89, phoneY: 65, size: 0.79, tilt: 0, opacity: 1 },
-  { distance: 2, x: 106, y: 66, phoneX: 120, phoneY: 70, size: 0.72, tilt: 26, opacity: 0.92 },
-  { distance: 2.65, x: 128, y: 60, phoneX: 146, phoneY: 69, size: 0.65, tilt: 32, opacity: 0 },
+  { distance: -2.35, x: -21, y: 57, phoneX: -33, phoneY: 49, size: 0.67, tilt: -24, opacity: 0 },
+  { distance: -1.8, x: -12, y: 49, phoneX: -20, phoneY: 42, size: 0.7, tilt: -20, opacity: 0.84 },
+  { distance: -1, x: 19, y: 44, phoneX: 12, phoneY: 39, size: 0.77, tilt: -15, opacity: 1 },
+  { distance: 0, x: 50, y: 53, phoneX: 50, phoneY: 53, size: 1, tilt: 0, opacity: 1 },
+  { distance: 1, x: 81, y: 59, phoneX: 89, phoneY: 65, size: 0.77, tilt: 14, opacity: 1 },
+  { distance: 2, x: 115, y: 64, phoneX: 125, phoneY: 70, size: 0.7, tilt: 19, opacity: 0.92 },
+  { distance: 2.65, x: 129, y: 60, phoneX: 146, phoneY: 69, size: 0.65, tilt: 24, opacity: 0 },
 ];
 
 const wrapStart = path[0].distance;
 const travelPerJar = 225;
 const travelPerLabel = 290;
+const driftMsPerJar = 48_000;
+const interactionHoldMs = 2_400;
+const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
 const modulus = (value: number, length: number) => ((value % length) + length) % length;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+function subscribeToReducedMotion(onChange: () => void) {
+  const preference = window.matchMedia(reducedMotionQuery);
+  preference.addEventListener("change", onChange);
+  return () => preference.removeEventListener("change", onChange);
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia(reducedMotionQuery).matches;
+}
 
 function samplePose(distance: number): Pose {
   const right = path.findIndex((point) => point.distance >= distance);
@@ -46,11 +59,11 @@ function samplePose(distance: number): Pose {
   const amount = (distance - from.distance) / interval;
   const squared = amount * amount;
   const cubed = squared * amount;
-  const between = (a: number, b: number) => a + (b - a) * amount;
+  const ease = 3 * squared - 2 * cubed;
   const curve = (key: "x" | "y" | "phoneX" | "phoneY" | "size" | "tilt") => {
     const startSlope = (to[key] - before[key]) / (to.distance - before.distance);
     const endSlope = (after[key] - from[key]) / (after.distance - from.distance);
-    return from[key] + (to[key] - from[key]) * (3 * squared - 2 * cubed)
+    return from[key] + (to[key] - from[key]) * ease
       + interval * (startSlope * (cubed - 2 * squared + amount) + endSlope * (cubed - squared));
   };
 
@@ -62,7 +75,7 @@ function samplePose(distance: number): Pose {
     phoneY: curve("phoneY"),
     size: curve("size"),
     tilt: curve("tilt"),
-    opacity: between(from.opacity, to.opacity),
+    opacity: from.opacity + (to.opacity - from.opacity) * ease,
   };
 }
 
@@ -98,12 +111,14 @@ function JarLayer({ jar, index, count, progress, labelOffset, reduced, language,
   const visibility = useTransform(pose, (point) => point.opacity > 0.001 ? "visible" : "hidden");
   const zIndex = useTransform(pose, (point) => 20 - Math.floor(Math.abs(point.distance) * 2));
 
-  const labelSpring = useSpring(labelOffset, { stiffness: 240, damping: 27, mass: 0.58 });
+  const labelRepeatWidth = jar.id === "orange" ? 2.65 : 2.24;
+  const centeredLabel = (1 - 1 / labelRepeatWidth) / 2;
+  const labelSpring = useSpring(labelOffset, { stiffness: 135, damping: 23, mass: 0.85 });
   const printTransform = useTransform(() => {
     const hand = reduced ? labelOffset.get() : labelSpring.get();
-    const scroll = -Math.sin(pose.get().distance * Math.PI) * 0.15;
+    const turn = reduced ? 0 : -Math.sin(pose.get().distance * Math.PI) * 0.055;
     // The strip contains two identical prints, so shifting it by half its width tiles seamlessly.
-    const shift = modulus(0.277 + hand + scroll, 1) * -50;
+    const shift = modulus(centeredLabel + hand + turn, 1) * -50;
     return `translate3d(${shift}%, 0, 0)`;
   });
 
@@ -114,7 +129,7 @@ function JarLayer({ jar, index, count, progress, labelOffset, reduced, language,
 
   return (
     <motion.div className="jar-layer" data-jar={jar.id} style={{ transform, opacity, visibility, zIndex }}>
-      <div className="jar-suspension" style={{ "--float-phase": `${-index * 1.19}s` } as CSSProperties}>
+      <div className="jar-suspension" style={{ "--float-phase": `${index * -3.4}s` } as CSSProperties}>
         <Image
           className="jar-photo object-contain"
           src={jar.photo}
@@ -129,6 +144,7 @@ function JarLayer({ jar, index, count, progress, labelOffset, reduced, language,
           <motion.div
             className="label-strip"
             style={{
+              width: `${labelRepeatWidth * 200}%`,
               transform: printTransform,
               backgroundImage: jar.print ? `url("${jar.print}")` : undefined,
             }}
@@ -141,15 +157,15 @@ function JarLayer({ jar, index, count, progress, labelOffset, reduced, language,
             ))}
           </motion.div>
         </div>
+        <button
+          type="button"
+          className="jar-handle"
+          data-jar-index={index}
+          aria-label={jar.name[language]}
+          aria-describedby="jar-controls-hint"
+          onClick={(event) => onPick(event.detail === 0)}
+        />
       </div>
-      <button
-        type="button"
-        className="jar-handle"
-        data-jar-index={index}
-        aria-label={jar.name[language]}
-        aria-describedby="jar-controls-hint"
-        onClick={(event) => onPick(event.detail === 0)}
-      />
     </motion.div>
   );
 }
@@ -173,28 +189,33 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
   const [language, setLanguage] = useState<Language>("en");
   const [floating, setFloating] = useState(true);
   const [labels] = useState(() => jars.map(() => motionValue(0)));
+  const [drift] = useState(() => motionValue(0));
   const stage = useRef<HTMLElement>(null);
   const clickBlocked = useRef(false);
   const target = useRef(0);
-  const reduced = useReducedMotion() ?? false;
-  const progress = useSpring(0, { stiffness: 104, damping: 21, mass: 0.55 });
+  const resumeAfter = useRef(0);
+  const reduced = useSyncExternalStore(subscribeToReducedMotion, prefersReducedMotion, () => false);
+  const manualProgress = useSpring(0, { stiffness: 64, damping: 16, mass: 1 });
+  const progress = useTransform(() => manualProgress.get() + drift.get());
   const count = jars.length;
   const italian = language === "it";
 
   const moveTo = useCallback((position: number) => {
     if (count < 2) return;
-    target.current = position;
-    if (reduced) progress.jump(Math.round(position));
-    else progress.set(position);
-  }, [count, progress, reduced]);
+    resumeAfter.current = performance.now() + interactionHoldMs;
+    const offset = position - drift.get();
+    target.current = offset;
+    if (reduced) manualProgress.jump(Math.round(position) - drift.get());
+    else manualProgress.set(offset);
+  }, [count, drift, manualProgress, reduced]);
 
   const step = useCallback((direction: number) => {
-    moveTo(Math.round(target.current) + direction);
-  }, [moveTo]);
+    moveTo(Math.round(target.current + drift.get()) + direction);
+  }, [drift, moveTo]);
 
   function returnHome() {
     if (!count) return;
-    moveTo(Math.round(target.current / count) * count);
+    moveTo(Math.round((target.current + drift.get()) / count) * count);
   }
 
   useEffect(() => {
@@ -204,12 +225,19 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
     let gesture: Gesture | null = null;
     const overlayIsOpen = () => document.querySelector(".hud-dialog[open]") !== null;
 
+    const advanceDrift = ({ delta, timestamp }: { delta: number; timestamp: number }) => {
+      if (gesture || timestamp < resumeAfter.current || document.hidden
+        || document.activeElement?.matches(".jar-handle:focus-visible") || overlayIsOpen()) return;
+
+      drift.set(modulus(drift.get() + delta / driftMsPerJar, count));
+    };
+
     function onWheel(event: WheelEvent) {
       if (event.ctrlKey || overlayIsOpen()) return;
       event.preventDefault();
       const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
       const units = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : event.deltaMode === WheelEvent.DOM_DELTA_PAGE ? window.innerHeight : 1;
-      moveTo(target.current + delta * units / travelPerJar);
+      moveTo(target.current + drift.get() + delta * units / travelPerJar);
     }
 
     function onPointerDown(event: PointerEvent) {
@@ -242,7 +270,7 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
         label.set(label.get() - dx / travelPerLabel);
         gesture.velocity = gesture.velocity * 0.55 + (dx / elapsed) * 0.45;
       } else {
-        moveTo(target.current - dy / travelPerJar);
+        moveTo(target.current + drift.get() - dy / travelPerJar);
       }
     }
 
@@ -281,7 +309,10 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
     window.addEventListener("blur", onBlur);
     window.addEventListener("wheel", onWheel, { passive: false });
     window.addEventListener("keydown", onKeyDown);
+    if (floating && !reduced && count > 1) frame.update(advanceDrift, true);
+
     return () => {
+      cancelFrame(advanceDrift);
       surface.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerEnd);
@@ -290,13 +321,14 @@ export default function FloatingJarCanvas({ jars, onJarClick }: FloatingJarCanva
       window.removeEventListener("wheel", onWheel);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [count, labels, moveTo, progress, reduced, step]);
+  }, [count, drift, floating, labels, moveTo, progress, reduced, step]);
 
   return (
     <div className="sunjar-showcase" data-floating={floating}>
       <main id="jar-stage" className="stage-surface" ref={stage} aria-label={italian ? "Vetrina di vasetti" : "Jar showcase"}>
-        <div className="wine-shape" aria-hidden="true" />
-        <div className="wine-contour" aria-hidden="true" />
+        <div className="stage-backdrop" aria-hidden="true">
+          <Image className="tabletop-photo" src={tabletopPhoto} fill sizes="100vw" alt="" loading="eager" />
+        </div>
         <p id="jar-controls-hint" className="sr-only">
           {italian ? "Trascina in orizzontale o usa le frecce sinistra e destra per girare l’etichetta. Scorri per cambiare vasetto." : "Drag horizontally or use the left and right arrows to turn the label. Scroll to change jars."}
         </p>

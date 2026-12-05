@@ -334,6 +334,29 @@ button { cursor: pointer; }
   background: var(--cream);
 }
 
+.jar-transition {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  isolation: isolate;
+  height: 100svh;
+  overflow: clip;
+}
+
+.jar-transition-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--cream);
+  will-change: opacity;
+}
+
+.jar-transition-artwork {
+  position: absolute;
+  inset: 0 auto auto 0;
+  aspect-ratio: 400 / 643;
+  will-change: transform, opacity;
+}
+
 .jar-detail-scene {
   min-height: calc(100svh + clamp(310px, 72svh, 680px));
 }

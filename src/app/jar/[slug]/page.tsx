@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import JarDetail from "@/components/JarDetail";
@@ -34,8 +35,11 @@ export default function JarPage({ params }: JarPageProps) {
   return (
     <Suspense
       fallback={
-        <main className="jar-detail grid place-items-center">
-          <p lang="en" className="text-wine">Loading product details…</p>
+        <main className="jar-detail">
+          <header className="jar-detail-bar">
+            <Link className="jar-detail-back" href="/">Back to Showcase</Link>
+            <span className="jar-detail-brand">sunjar_showcase</span>
+          </header>
         </main>
       }
     >

@@ -2,19 +2,21 @@
 
 import Link from "next/link";
 import { cubicBezier, easeInOut, motion, stagger, transform, useAnimate, useScroll, useSpring, useTransform } from "framer-motion";
-import { ArrowDown, ArrowLeft } from "lucide-react";
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { ArrowLeft } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
 import { detailCopy, type Jar, type Language } from "@/data/jars";
 import { useReducedMotionPreference } from "@/hooks/useReducedMotionPreference";
 import JarArtwork from "./JarArtwork";
-import { LanguageSwitch, useShowcaseLanguage } from "./ShowcaseLanguage";
+import JarDetailHero, { tuckedOffset, tuckedScale } from "./JarDetailHero";
+import { useJarTransition } from "./JarTransition";
+import { useShowcaseLanguage } from "./ShowcaseLanguage";
 
 const easeOut = [0.22, 1, 0.36, 1] as const;
 const centeredAt = 0.8;
 const scrollSpring = { stiffness: 120, damping: 22, mass: 0.9, restDelta: 0.0004, restSpeed: 0.004 };
 const liftAt = transform([0, centeredAt], [0, 1], { ease: cubicBezier(0.3, 0.15, 0.65, 1) });
-const swayAt = transform([0, 0.43, centeredAt], [-4, 1.1, 0], { ease: easeInOut });
-const tiltAt = transform([0, 0.43, centeredAt], [-4, 14, 7], { ease: easeInOut });
+const swayAt = transform([0, 0.43, centeredAt], [0, 1.1, 0], { ease: easeInOut });
+const tiltAt = transform([0, 0.43, centeredAt], [0, 14, 7], { ease: easeInOut });
 
 function formatWeight(grams: number, language: Language) {
   if (grams < 1000) return `${grams} g`;
@@ -26,22 +28,46 @@ export default function JarDetail({ jar }: { jar: Jar }) {
   const [language, setLanguage] = useShowcaseLanguage();
   const [scope, animate] = useAnimate<HTMLElement>();
   const scene = useRef<HTMLDivElement>(null);
+  const artwork = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotionPreference();
   const copy = detailCopy[language];
-  const titleLines = jar.displayTitleLines[language];
-  const titleSize = Math.min(11.5, 134 / Math.max(...titleLines.map((line) => line.length)));
+  const { activeSlug, markReady } = useJarTransition();
+  const inFlight = activeSlug === jar.slug;
+  const arrivedByFlight = useRef(inFlight);
   const { scrollYProgress } = useScroll({ target: scene, offset: ["start start", "end end"] });
   const progress = useSpring(scrollYProgress, scrollSpring);
 
   const pose = useTransform(progress, (position) => {
     const remainingLift = 1 - liftAt(position);
-    return `translate3d(${swayAt(position)}vw, ${28 * remainingLift}svh, 0) rotate(${tiltAt(position)}deg) scale(${1 + 0.13 * remainingLift})`;
+    return `translate3d(${swayAt(position)}vw, ${tuckedOffset * remainingLift}svh, 0) rotate(${tiltAt(position)}deg) scale(${1 + (tuckedScale - 1) * remainingLift})`;
   });
   const turns = useTransform(progress, liftAt);
   const titleOpacity = useTransform(progress, [0.45, 1], [1, 0.65]);
 
   useLayoutEffect(() => {
-    if (reduced) return;
+    if (!inFlight) return;
+    const photo = artwork.current?.querySelector("img");
+    let cancelled = false;
+    let frame = 0;
+    void (async () => {
+      // Let the decoded destination photo paint beneath the overlay before handing off.
+      await photo?.decode().catch(() => undefined);
+      if (!cancelled) frame = requestAnimationFrame(() => markReady(jar.slug));
+    })();
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [inFlight, jar.slug, markReady]);
+
+  useLayoutEffect(() => {
+    if (!inFlight && arrivedByFlight.current) {
+      scene.current?.querySelector<HTMLElement>("#product-title")?.focus({ preventScroll: true });
+    }
+  }, [inFlight]);
+
+  useLayoutEffect(() => {
+    if (reduced || arrivedByFlight.current) return;
 
     const product = animate("[data-jar-entry]", {
       opacity: [0, 1],
@@ -61,47 +87,16 @@ export default function JarDetail({ jar }: { jar: Jar }) {
   return (
     <main className="jar-detail" ref={scope} lang={language}>
       <article aria-labelledby="product-title">
-        <div
-          className="jar-detail-scene"
-          ref={scene}
-          style={{ "--jar-paper": jar.label.paper, "--title-size": `${titleSize}vw` } as CSSProperties}
-        >
-          <div className="jar-detail-stage">
-            <header className="jar-detail-bar">
-              <Link className="jar-detail-back" href="/">
-                <ArrowLeft size={17} strokeWidth={1.5} aria-hidden="true" />
-                {copy.back}
-              </Link>
-              <span className="jar-detail-brand">sunjar_showcase</span>
-              <LanguageSwitch language={language} onLanguage={setLanguage} />
-            </header>
-
-            <motion.div
-              className="jar-detail-heading"
-              style={reduced ? undefined : { opacity: titleOpacity }}
-            >
-              <h1 id="product-title" data-stage-entry>
-                <span className="sr-only">{jar.name[language]}</span>
-                <span aria-hidden="true">{titleLines[0]}</span>
-                <span aria-hidden="true">{titleLines[1]}</span>
-              </h1>
-            </motion.div>
-
+        <div className="jar-detail-scene" ref={scene}>
+          <JarDetailHero jar={jar} language={language} onLanguage={setLanguage} titleOpacity={reduced ? undefined : titleOpacity}>
             <div className="jar-detail-jar-anchor">
               <motion.figure className="jar-detail-pose" style={reduced ? undefined : { transform: pose }}>
-                <div className="jar-detail-product" role="img" aria-label={jar.name[language]} data-jar-entry>
+                <div className="jar-detail-product" role="img" aria-label={jar.name[language]} ref={artwork} data-jar-entry>
                   <JarArtwork jar={jar} turns={reduced ? undefined : turns} singleTurn eager prominent />
                 </div>
               </motion.figure>
             </div>
-
-            <p className="jar-detail-caption jar-detail-category" data-stage-entry>{jar.categoryLabel[language]}</p>
-            <p className="jar-detail-caption jar-detail-origin" data-stage-entry>{jar.originLabel[language]}</p>
-            <a href="#jar-details" className="jar-detail-discover">
-              <span className="max-md:sr-only">{copy.details}</span>
-              <ArrowDown size={15} strokeWidth={1.5} aria-hidden="true" />
-            </a>
-          </div>
+          </JarDetailHero>
         </div>
 
         <section className="jar-detail-editorial" id="jar-details" aria-labelledby="jar-details-title">

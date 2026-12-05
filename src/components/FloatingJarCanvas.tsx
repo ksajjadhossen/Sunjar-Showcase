@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Mous
 import { tabletopPhoto, type Jar, type Language } from "@/data/jars";
 import { useReducedMotionPreference } from "@/hooks/useReducedMotionPreference";
 import JarArtwork from "./JarArtwork";
+import { useJarTransition, type JarSourcePose } from "./JarTransition";
 import MinimalHud from "./MinimalHud";
 import { useShowcaseLanguage } from "./ShowcaseLanguage";
 
@@ -168,6 +169,28 @@ function spinLabel(label: LabelMotion, delay = 0) {
   });
 }
 
+function readJarPose(visual: HTMLDivElement, turns: number): JarSourcePose | undefined {
+  const suspension = visual.parentElement;
+  const layer = suspension?.parentElement;
+  const width = visual.offsetWidth;
+  if (!suspension || !layer || !width) return;
+  const box = visual.getBoundingClientRect();
+  const layerStyle = getComputedStyle(layer);
+  const matrix = (css: string) => new DOMMatrixReadOnly(css === "none" ? undefined : css);
+  const transform = matrix(layerStyle.transform)
+    .multiply(matrix(getComputedStyle(suspension).transform))
+    .multiply(matrix(getComputedStyle(visual).transform));
+
+  return {
+    x: box.x + box.width / 2,
+    y: box.y + box.height / 2,
+    width: width * Math.hypot(transform.m11, transform.m12, transform.m13),
+    angle: Math.atan2(transform.m12, transform.m11) * 180 / Math.PI,
+    turns,
+    opacity: Number(layerStyle.opacity),
+  };
+}
+
 type JarLayerProps = {
   jar: Jar;
   index: number;
@@ -190,6 +213,8 @@ function JarLayer({
   jar, index, count, progress, proximity, label, hoveredJar, focused, dragging, floating,
   reduced, language, onHover, onFocus, onPick,
 }: JarLayerProps) {
+  const { activeSlug, start } = useJarTransition();
+  const visual = useRef<HTMLDivElement>(null);
   const pose = useTransform(progress, (position) => trackPose(index, count, position));
   const restingTilt = useTransform(pose, (point) => clamp(point.tilt + jar.showcaseTilt, -8, 12));
 
@@ -243,7 +268,11 @@ function JarLayer({
       style={{ transform, opacity, visibility, zIndex: inspecting ? 30 : zIndex }}
     >
       <div className="jar-suspension" style={{ "--float-phase": `${index * -3.4}s` } as CSSProperties}>
-        <motion.div className="jar-visual" style={reduced ? undefined : { transform: artworkTransform }}>
+        <motion.div
+          className="jar-visual"
+          ref={visual}
+          style={{ transform: reduced ? undefined : artworkTransform, visibility: activeSlug === jar.slug ? "hidden" : undefined }}
+        >
           <JarArtwork
             jar={jar}
             turns={label.turns}
@@ -253,6 +282,7 @@ function JarLayer({
         </motion.div>
         <Link
           href={`/jar/${jar.slug}`}
+          prefetch={true}
           className="jar-handle"
           data-jar-index={index}
           aria-label={jar.name[language]}
@@ -269,6 +299,14 @@ function JarLayer({
           }}
           onBlur={() => onFocus(index, false)}
           onClick={onPick}
+          onNavigate={(event) => {
+            const node = visual.current;
+            if (!node) return;
+            const source = readJarPose(node, label.turns.get());
+            if (!source) return;
+            event.preventDefault();
+            start(jar, source);
+          }}
         />
       </div>
     </motion.div>

@@ -1,14 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { cubicBezier, easeInOut, motion, stagger, transform, useAnimate, useScroll, useSpring, useTransform } from "framer-motion";
-import { ArrowLeft } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
-import { detailCopy, type Jar, type Language } from "@/data/jars";
+import type { Jar } from "@/data/jars";
 import { useReducedMotionPreference } from "@/hooks/useReducedMotionPreference";
 import JarArtwork from "./JarArtwork";
+import JarDetailEditorial from "./JarDetailEditorial";
 import JarDetailHero, { tuckedOffset, tuckedScale } from "./JarDetailHero";
-import { useJarTransition } from "./JarTransition";
+import { readJarPose, useJarTransition } from "./JarTransition";
 import { useShowcaseLanguage } from "./ShowcaseLanguage";
 
 const easeOut = [0.22, 1, 0.36, 1] as const;
@@ -18,20 +17,15 @@ const liftAt = transform([0, centeredAt], [0, 1], { ease: cubicBezier(0.3, 0.15,
 const swayAt = transform([0, 0.43, centeredAt], [0, 1.1, 0], { ease: easeInOut });
 const tiltAt = transform([0, 0.43, centeredAt], [0, 14, 7], { ease: easeInOut });
 
-function formatWeight(grams: number, language: Language) {
-  if (grams < 1000) return `${grams} g`;
-  const kilograms = new Intl.NumberFormat(language).format(grams / 1000);
-  return `${kilograms} kg`;
-}
-
 export default function JarDetail({ jar }: { jar: Jar }) {
   const [language, setLanguage] = useShowcaseLanguage();
   const [scope, animate] = useAnimate<HTMLElement>();
   const scene = useRef<HTMLDivElement>(null);
+  const figure = useRef<HTMLElement>(null);
   const artwork = useRef<HTMLDivElement>(null);
+  const editorial = useRef<HTMLElement>(null);
   const reduced = useReducedMotionPreference();
-  const copy = detailCopy[language];
-  const { activeSlug, markReady } = useJarTransition();
+  const { activeSlug, returning, back, registerDetail, markReady } = useJarTransition();
   const inFlight = activeSlug === jar.slug;
   const arrivedByFlight = useRef(inFlight);
   const { scrollYProgress } = useScroll({ target: scene, offset: ["start start", "end end"] });
@@ -43,6 +37,28 @@ export default function JarDetail({ jar }: { jar: Jar }) {
   });
   const turns = useTransform(progress, liftAt);
   const titleOpacity = useTransform(progress, [0.45, 1], [1, 0.65]);
+
+  useLayoutEffect(() => registerDetail(jar, () => {
+    const stage = scene.current?.firstElementChild?.getBoundingClientRect();
+    if (!stage || !artwork.current || !figure.current) return null;
+    const source = readJarPose(artwork.current, reduced ? 0 : turns.get(), figure.current);
+    if (!source) return null;
+
+    const height = window.innerHeight;
+    const visible = stage.bottom > 0 && artwork.current.getBoundingClientRect().bottom > 0;
+    return {
+      source: visible ? source : { ...source, y: height + source.width, angle: 0, turns: 0, opacity: reduced ? 0 : 1 },
+      stageTop: stage.top,
+      editorialTop: editorial.current?.getBoundingClientRect().top ?? Infinity,
+      titleOpacity: reduced ? 1 : titleOpacity.get(),
+      width: stage.width,
+      height,
+    };
+  }), [jar, reduced, registerDetail, titleOpacity, turns]);
+
+  const handleBack = (event: { preventDefault: () => void }) => {
+    if (back()) event.preventDefault();
+  };
 
   useLayoutEffect(() => {
     if (!inFlight) return;
@@ -61,10 +77,10 @@ export default function JarDetail({ jar }: { jar: Jar }) {
   }, [inFlight, jar.slug, markReady]);
 
   useLayoutEffect(() => {
-    if (!inFlight && arrivedByFlight.current) {
+    if (!inFlight && !returning && arrivedByFlight.current) {
       scene.current?.querySelector<HTMLElement>("#product-title")?.focus({ preventScroll: true });
     }
-  }, [inFlight]);
+  }, [inFlight, returning]);
 
   useLayoutEffect(() => {
     if (reduced || arrivedByFlight.current) return;
@@ -88,9 +104,9 @@ export default function JarDetail({ jar }: { jar: Jar }) {
     <main className="jar-detail" ref={scope} lang={language}>
       <article aria-labelledby="product-title">
         <div className="jar-detail-scene" ref={scene}>
-          <JarDetailHero jar={jar} language={language} onLanguage={setLanguage} titleOpacity={reduced ? undefined : titleOpacity}>
+          <JarDetailHero jar={jar} language={language} onLanguage={setLanguage} titleOpacity={reduced ? undefined : titleOpacity} onBack={handleBack}>
             <div className="jar-detail-jar-anchor">
-              <motion.figure className="jar-detail-pose" style={reduced ? undefined : { transform: pose }}>
+              <motion.figure className="jar-detail-pose" ref={figure} style={reduced ? undefined : { transform: pose }}>
                 <div className="jar-detail-product" role="img" aria-label={jar.name[language]} ref={artwork} data-jar-entry>
                   <JarArtwork jar={jar} turns={reduced ? undefined : turns} singleTurn eager prominent />
                 </div>
@@ -99,44 +115,7 @@ export default function JarDetail({ jar }: { jar: Jar }) {
           </JarDetailHero>
         </div>
 
-        <section className="jar-detail-editorial" id="jar-details" aria-labelledby="jar-details-title">
-          <h2 id="jar-details-title" className="sr-only">{copy.details}</h2>
-          <div className="jar-detail-tasting">
-            <span className="jar-detail-divider" aria-hidden="true" />
-            <p className="jar-detail-description">{jar.description[language]}</p>
-            <p className="jar-detail-ingredients"><strong>{copy.ingredients}.</strong> {jar.ingredients[language]}</p>
-            <div className="jar-detail-allergens">
-              {jar.allergens.contains && <p><strong>{copy.contains}.</strong> {jar.allergens.contains[language]}</p>}
-              <p><strong>{copy.mayContain}.</strong> {jar.allergens.mayContain[language]}</p>
-            </div>
-            <p className="jar-detail-provenance">{jar.origin[language]}</p>
-            <span className="jar-detail-divider" aria-hidden="true" />
-          </div>
-
-          <div className="jar-detail-specs">
-            <section>
-              <h3>{copy.usefulTips}</h3>
-              <p>{jar.usefulTips[language]} {jar.storage.handling[language]}</p>
-            </section>
-            <section>
-              <h3>{copy.weights}</h3>
-              <ul className="jar-detail-weights">
-                {jar.weights.map((grams) => <li key={grams}>{formatWeight(grams, language)}</li>)}
-              </ul>
-            </section>
-            <section>
-              <h3>{copy.storage}</h3>
-              <p>{jar.storage.shelfLifeMonths} {copy.months}</p>
-            </section>
-          </div>
-
-          <footer className="jar-detail-footer">
-            <Link className="jar-detail-back" href="/">
-              <ArrowLeft size={17} strokeWidth={1.5} aria-hidden="true" />
-              {copy.back}
-            </Link>
-          </footer>
-        </section>
+        <JarDetailEditorial jar={jar} language={language} sectionRef={editorial} onBack={handleBack} />
       </article>
     </main>
   );

@@ -16,10 +16,11 @@ type JarDetailHeroProps = {
   onLanguage: (language: Language) => void;
   children: ReactNode;
   preview?: boolean;
-  titleOpacity?: MotionValue<number>;
+  titleOpacity?: MotionValue<number> | number;
+  onBack?: (event: { preventDefault: () => void }) => void;
 };
 
-export default function JarDetailHero({ jar, language, onLanguage, children, preview, titleOpacity }: JarDetailHeroProps) {
+export default function JarDetailHero({ jar, language, onLanguage, children, preview, titleOpacity, onBack }: JarDetailHeroProps) {
   const copy = detailCopy[language];
   const titleLines = jar.displayTitleLines[language];
   const titleSize = Math.min(11.5, 134 / Math.max(...titleLines.map((line) => line.length)));
@@ -30,7 +31,7 @@ export default function JarDetailHero({ jar, language, onLanguage, children, pre
       style={{ "--jar-paper": jar.label.paper, "--title-size": `${titleSize}vw` } as CSSProperties}
     >
       <header className="jar-detail-bar">
-        <Link className="jar-detail-back" href="/" prefetch={preview ? false : undefined}>
+        <Link className="jar-detail-back" href="/" prefetch={preview ? false : undefined} onNavigate={onBack}>
           <ArrowLeft size={17} strokeWidth={1.5} aria-hidden="true" />
           {copy.back}
         </Link>

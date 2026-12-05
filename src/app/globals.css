@@ -274,6 +274,7 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) {
   .jar-suspension { animation: float-in-place 24s var(--float-phase) ease-in-out infinite; }
   .sunjar-showcase[data-floating="false"] .jar-suspension,
+  .sunjar-showcase[data-returning="true"] .jar-suspension,
   .jar-layer[data-inspecting="true"] .jar-suspension,
   .sunjar-showcase:has(.hud-dialog[open]) .jar-suspension {
     animation-play-state: paused;
@@ -349,6 +350,15 @@ button { cursor: pointer; }
   background: var(--cream);
   will-change: opacity;
 }
+
+.jar-transition-return { height: 100dvh; }
+
+.jar-transition-editorial {
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+
+.jar-transition-editorial :is(.jar-detail-tasting, .jar-detail-specs) { animation: none; }
 
 .jar-transition-artwork {
   position: absolute;

@@ -3,11 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { animate, motion, motionValue, useMotionValue, useMotionValueEvent, useSpring, useTransform, type MotionValue } from "framer-motion";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { tabletopPhoto, type Jar, type Language } from "@/data/jars";
 import { useReducedMotionPreference } from "@/hooks/useReducedMotionPreference";
 import JarArtwork from "./JarArtwork";
-import { useJarTransition, type JarSourcePose } from "./JarTransition";
+import { readJarPose, useJarTransition } from "./JarTransition";
 import MinimalHud from "./MinimalHud";
 import { useShowcaseLanguage } from "./ShowcaseLanguage";
 
@@ -169,26 +169,10 @@ function spinLabel(label: LabelMotion, delay = 0) {
   });
 }
 
-function readJarPose(visual: HTMLDivElement, turns: number): JarSourcePose | undefined {
+function readShowcasePose(visual: HTMLElement, turns: number) {
   const suspension = visual.parentElement;
   const layer = suspension?.parentElement;
-  const width = visual.offsetWidth;
-  if (!suspension || !layer || !width) return;
-  const box = visual.getBoundingClientRect();
-  const layerStyle = getComputedStyle(layer);
-  const matrix = (css: string) => new DOMMatrixReadOnly(css === "none" ? undefined : css);
-  const transform = matrix(layerStyle.transform)
-    .multiply(matrix(getComputedStyle(suspension).transform))
-    .multiply(matrix(getComputedStyle(visual).transform));
-
-  return {
-    x: box.x + box.width / 2,
-    y: box.y + box.height / 2,
-    width: width * Math.hypot(transform.m11, transform.m12, transform.m13),
-    angle: Math.atan2(transform.m12, transform.m11) * 180 / Math.PI,
-    turns,
-    opacity: Number(layerStyle.opacity),
-  };
+  return suspension && layer ? readJarPose(visual, turns, layer, suspension) : null;
 }
 
 type JarLayerProps = {
@@ -213,7 +197,7 @@ function JarLayer({
   jar, index, count, progress, proximity, label, hoveredJar, focused, dragging, floating,
   reduced, language, onHover, onFocus, onPick,
 }: JarLayerProps) {
-  const { activeSlug, start } = useJarTransition();
+  const { activeSlug, returning, start } = useJarTransition();
   const visual = useRef<HTMLDivElement>(null);
   const pose = useTransform(progress, (position) => trackPose(index, count, position));
   const restingTilt = useTransform(pose, (point) => clamp(point.tilt + jar.showcaseTilt, -8, 12));
@@ -227,7 +211,7 @@ function JarLayer({
   const opacity = useTransform(pose, (point) => point.opacity);
   const visibility = useTransform(pose, (point) => point.opacity > 0.001 ? "visible" : "hidden");
   const zIndex = useTransform(pose, (point) => 20 - Math.floor(Math.abs(point.distance) * 2));
-  const inspecting = hoveredJar === index || dragging || (hoveredJar === null && focused);
+  const inspecting = !returning && (hoveredJar === index || dragging || (hoveredJar === null && focused));
   const approachTarget = useTransform(() => {
     const near = proximity.get();
     if (inspecting) return 1;
@@ -271,7 +255,10 @@ function JarLayer({
         <motion.div
           className="jar-visual"
           ref={visual}
-          style={{ transform: reduced ? undefined : artworkTransform, visibility: activeSlug === jar.slug ? "hidden" : undefined }}
+          style={{
+            transform: reduced || returning ? undefined : artworkTransform,
+            visibility: activeSlug === jar.slug || returning?.jar.slug === jar.slug ? "hidden" : undefined,
+          }}
         >
           <JarArtwork
             jar={jar}
@@ -302,10 +289,10 @@ function JarLayer({
           onNavigate={(event) => {
             const node = visual.current;
             if (!node) return;
-            const source = readJarPose(node, label.turns.get());
+            const source = readShowcasePose(node, label.turns.get());
             if (!source) return;
             event.preventDefault();
-            start(jar, source);
+            start(jar, source, progress.get(), floating);
           }}
         />
       </div>
@@ -329,7 +316,10 @@ type FloatingJarCanvasProps = {
 
 export default function FloatingJarCanvas({ jars }: FloatingJarCanvasProps) {
   const [language, setLanguage] = useShowcaseLanguage();
-  const [floating, setFloating] = useState(true);
+  const { returning, showcaseReady } = useJarTransition();
+  const returnIndex = returning ? jars.findIndex((jar) => jar.slug === returning.jar.slug) : -1;
+  const returnPosition = returning?.origin?.position ?? Math.max(0, returnIndex);
+  const [floating, setFloating] = useState(returning?.origin?.floating ?? true);
   const [hoveredJar, setHoveredJar] = useState<number | null>(null);
   const [focusedJar, setFocusedJar] = useState<number | null>(null);
   const [draggingJar, setDraggingJar] = useState<number | null>(null);
@@ -342,9 +332,10 @@ export default function FloatingJarCanvas({ jars }: FloatingJarCanvasProps) {
   const interactedLabels = useRef(new Set<number>());
   const introCancelled = useRef(false);
   const clickBlocked = useRef(false);
-  const target = useRef(0);
+  const target = useRef(returnPosition);
+  const restoreFocus = useRef<HTMLAnchorElement | null>(null);
   const reduced = useReducedMotionPreference();
-  const progress = useSpring(0, { stiffness: 92, damping: 19.5, mass: 1, restDelta: 0.0008, restSpeed: 0.007 });
+  const progress = useSpring(returnPosition, { stiffness: 92, damping: 19.5, mass: 1, restDelta: 0.0008, restSpeed: 0.007 });
   const pointer = useMotionValue<PointerPosition | null>(null);
   const geometry = useMotionValue<StageGeometry | null>(null);
   const count = jars.length;
@@ -356,6 +347,64 @@ export default function FloatingJarCanvas({ jars }: FloatingJarCanvasProps) {
     if (!location || !bounds || reduced || !floating) return noProximity;
     return nearestJar(location, bounds, count, position);
   });
+
+  useLayoutEffect(() => {
+    const surface = stage.current;
+    if (!returning || !surface || returnIndex < 0) return;
+
+    introCancelled.current = true;
+    target.current = returnPosition;
+    progress.jump(returnPosition);
+    labels.forEach((label) => settleLabel(label, true));
+    pointer.jump(null);
+
+    const handle = surface.querySelector<HTMLAnchorElement>(`.jar-handle[data-jar-index="${returnIndex}"]`);
+    const visual = handle?.parentElement?.querySelector<HTMLElement>(".jar-visual");
+    if (!handle || !visual) return;
+    restoreFocus.current = handle;
+
+    let cancelled = false;
+    let measured = false;
+    let frame = requestAnimationFrame(() => {
+      setHoveredJar(null);
+      const images = [...surface.querySelectorAll<HTMLImageElement>("img")].filter((photo) => {
+        const layer = photo.closest<HTMLElement>(".jar-layer");
+        if (!layer) return true;
+        const bounds = layer.getBoundingClientRect();
+        return getComputedStyle(layer).visibility === "visible" && bounds.right > 0 && bounds.left < surface.clientWidth;
+      });
+      const print = new window.Image();
+      print.src = returning.jar.label.src;
+      void Promise.allSettled([...images.map((image) => image.decode()), print.decode()]).then(() => {
+        if (cancelled) return;
+        frame = requestAnimationFrame(() => {
+          const pose = readShowcasePose(visual, 0);
+          if (pose) {
+            measured = true;
+            showcaseReady(returning, pose);
+          }
+        });
+      });
+    });
+    const observer = new ResizeObserver(() => {
+      // Refresh the endpoint on resize once the first measured scene is ready.
+      if (!measured) return;
+      const pose = readShowcasePose(visual, 0);
+      if (pose) showcaseReady(returning, pose);
+    });
+    observer.observe(surface);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [labels, pointer, progress, returnIndex, returnPosition, returning, showcaseReady]);
+
+  useLayoutEffect(() => {
+    if (returning || !restoreFocus.current) return;
+    restoreFocus.current.focus({ preventScroll: true });
+    restoreFocus.current = null;
+  }, [returning]);
 
   useEffect(() => {
     const surface = stage.current;
@@ -590,7 +639,7 @@ export default function FloatingJarCanvas({ jars }: FloatingJarCanvasProps) {
   }, [count, focus, holdPosition, labels, moveTo, pointer, progress, reduced, step]);
 
   return (
-    <div className="sunjar-showcase" data-floating={floating}>
+    <div className="sunjar-showcase" data-floating={floating} data-returning={!!returning}>
       <main id="jar-stage" className="stage-surface" ref={stage} aria-label={italian ? "Vetrina di vasetti" : "Jar showcase"}>
         <div className="stage-backdrop" aria-hidden="true">
           <Image className="tabletop-photo" src={tabletopPhoto} fill unoptimized alt="" loading="eager" />
